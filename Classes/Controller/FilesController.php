@@ -6,7 +6,9 @@ namespace Pixxio\PixxioExtension\Controller;
 
 use Pixxio\PixxioExtension\Domain\Model\LicenseRelease;
 use Pixxio\PixxioExtension\Domain\Repository\LicenseReleaseRepository;
+use Pixxio\PixxioExtension\Event\MetaDataAfterPopulateEvent;
 use Pixxio\PixxioExtension\Utility\ConfigurationUtility;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\Console\Helper\Table;
@@ -57,6 +59,7 @@ class FilesController
         private readonly LicenseReleaseRepository $licenseReleaseRepository,
         private readonly PersistenceManagerInterface $persistenceManager,
         private readonly RequestFactory $requestFactory,
+        private readonly EventDispatcherInterface $eventDispatcher,
     ) {
         $this->extensionConfiguration = ConfigurationUtility::getExtensionConfiguration();
     }
@@ -880,8 +883,11 @@ class FilesController
                     $io->writeln('  - Custom metadata fields: ' . implode(', ', array_keys($customMetadata)));
                 }
 
+                $event = new MetaDataAfterPopulateEvent($additionalFields, $pixxioFile);
+                $this->eventDispatcher->dispatch($event);
+
                 $io->writeln('Update metadata for ' . $pixxioFile->id);
-                $metadata->update($file['uid'], $additionalFields);
+                $metadata->update($file['uid'], $event->getAdditionalFields());
             }
         }
 
@@ -1360,8 +1366,11 @@ class FilesController
 
             $additionalFields['pixxio_custom_metadata'] = $this->encodeCustomMetadata($this->getAdditionalCustomMetadata($file));
 
+            $event = new MetaDataAfterPopulateEvent($additionalFields, $file);
+            $this->eventDispatcher->dispatch($event);
+
             $metaDataRepository = GeneralUtility::makeInstance(MetaDataRepository::class);
-            $metaDataRepository->update($importedFileUid, $additionalFields);
+            $metaDataRepository->update($importedFileUid, $event->getAdditionalFields());
         }
         return $importedFiles;
     }
