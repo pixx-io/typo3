@@ -198,6 +198,10 @@ You can use the values in your Fluid templates with the `pixxio:customMetadata` 
 
 **Note:** The field names must match the metadata field names in pixx.io exactly (case-sensitive). Files imported before a field was added get the value with the next sync.
 
+To meet special needs in your project you can modify the metadata before being persisted
+by creating a PSR-14 event listener listening for the Pixxio\PixxioExtension\Event\MetaDataAfterPopulateEvent
+event.
+
 ### Sync
 
 See [docs/sync.md](./docs/sync.md) for detailed information about the sync process.
