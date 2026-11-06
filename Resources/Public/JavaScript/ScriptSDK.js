@@ -120,6 +120,9 @@ function downloadFiles(files) {
     .post(
       {
         pid: Number(container.dataset.pid || 0),
+        // Table the record belongs to, needed server-side to resolve a negative pid
+        // (TYPO3 passes "-<uid of neighbour record>" when a record is inserted after another one)
+        table: container.dataset.table || "",
         files: files.map((file) => {
           const metadata = file.metadata || {};
           return {

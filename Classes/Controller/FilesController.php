@@ -9,6 +9,7 @@ use Pixxio\PixxioExtension\Domain\Repository\LicenseReleaseRepository;
 use Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent;
 use Pixxio\PixxioExtension\Event\MetaDataPersistContext;
 use Pixxio\PixxioExtension\Utility\ConfigurationUtility;
+use Pixxio\PixxioExtension\Utility\PageIdUtility;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -129,7 +130,12 @@ class FilesController
         $parsedBody = $this->getJSONRequest($request)->getParsedBody();
 
         if (is_object($parsedBody) && isset($parsedBody->pid)) {
-            $pageId = (int)$parsedBody->pid;
+            // A pid can be negative when the record is created relative to another record
+            // ("insert after"). It then holds the negative uid of that neighbour record and
+            // has to be resolved to the real page id first, see PageIdUtility.
+            $tableName = isset($parsedBody->table) ? (string)$parsedBody->table : '';
+            $pageId = PageIdUtility::resolvePageId((int)$parsedBody->pid, $tableName);
+
             $this->extensionConfiguration = ConfigurationUtility::getConfigurationForDatabaseRow([
                 'pid' => $pageId,
             ]);
@@ -589,11 +595,7 @@ class FilesController
         $configurationGroups = $this->groupFilesBySyncConfiguration($files);
         $io->writeln('Sync groups by site/configuration: ' . count($configurationGroups));
 
-        foreach ($configurationGroups as $group) {
-            $this->syncGroup($group['files'], $group['configuration'], $group['label'], $group['site_identifier'], $io);
-        }
-
-        return true;
+        return $this->syncConfigurationGroups($configurationGroups, $io);
     }
 
     /**
@@ -687,11 +689,7 @@ class FilesController
         $configurationGroups = $this->groupFilesBySyncConfiguration($files);
         $io->writeln('Sync groups by site/configuration: ' . count($configurationGroups));
 
-        foreach ($configurationGroups as $group) {
-            $this->syncGroup($group['files'], $group['configuration'], $group['label'], $group['site_identifier'], $io);
-        }
-
-        return true;
+        return $this->syncConfigurationGroups($configurationGroups, $io);
     }
 
     /**
@@ -732,6 +730,39 @@ class FilesController
         }
 
         return array_values($groups);
+    }
+
+    /**
+     * Sync every configuration group.
+     *
+     * A failing group (e.g. a site whose credentials are missing) must not abort the whole
+     * run - the remaining groups are still synced and the command reports a failure at the end.
+     *
+     * @param array<int, array<string, mixed>> $configurationGroups
+     * @return bool False if at least one group failed
+     */
+    private function syncConfigurationGroups(array $configurationGroups, mixed $io): bool
+    {
+        $success = true;
+
+        foreach ($configurationGroups as $group) {
+            try {
+                $this->syncGroup(
+                    $group['files'],
+                    $group['configuration'],
+                    $group['label'],
+                    $group['site_identifier'],
+                    $io
+                );
+            } catch (\Throwable $error) {
+                $success = false;
+                $io->error(
+                    'Sync group "' . $group['label'] . '" failed and was skipped: ' . $error->getMessage()
+                );
+            }
+        }
+
+        return $success;
     }
 
     /**

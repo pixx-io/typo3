@@ -3,6 +3,7 @@
 namespace Pixxio\PixxioExtension\EventListener;
 
 use Pixxio\PixxioExtension\Utility\ConfigurationUtility;
+use Pixxio\PixxioExtension\Utility\PageIdUtility;
 use TYPO3\CMS\Backend\Form\Event\CustomFileControlsEvent;
 use TYPO3\CMS\Core\Attribute\AsEventListener;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
@@ -55,7 +56,14 @@ final class FileControlsEventListener
 
     protected function addButton(CustomFileControlsEvent $event): void
     {
-        $extensionConfiguration = ConfigurationUtility::getConfigurationForDatabaseRow($event->getDatabaseRow());
+        // TYPO3 hands over a negative pid when the record is created relative to another
+        // record ("insert after"). Resolve it to the real page id before anything derives
+        // a site from it, see PageIdUtility.
+        $databaseRow = PageIdUtility::resolveDatabaseRowPageId(
+            $event->getDatabaseRow(),
+            $event->getTableName()
+        );
+        $extensionConfiguration = ConfigurationUtility::getConfigurationForDatabaseRow($databaseRow);
         $languageService = $this->getLanguageService();
         $buttonText = htmlspecialchars($languageService->sL('LLL:EXT:pixxio_extension/Resources/Private/Language/locallang_be.xlf:modal_view.button'));
         $foreignTable = $event->getFieldConfig()['foreign_table'];
@@ -66,7 +74,8 @@ final class FileControlsEventListener
             'title' => $buttonText,
             'style' => 'margin-left:5px',
             'data-dom' => htmlspecialchars($objectPrefix),
-            'data-pid' => (string)($event->getDatabaseRow()['pid'] ?? 0),
+            'data-pid' => (string)($databaseRow['pid'] ?? 0),
+            'data-table' => $event->getTableName(),
             'data-key' => $this->applicationId,
             'data-uid' => uniqid(),
         ];
