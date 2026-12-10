@@ -122,6 +122,13 @@ class PageIdUtilityTest extends UnitTestCase
     }
 
     #[Test]
+    public function smallestPossibleIntReturnsZeroWithoutTypeError(): void
+    {
+        self::assertSame(0, TestablePageIdUtility::resolvePageId(PHP_INT_MIN, 'tt_content'));
+        self::assertSame([], TestablePageIdUtility::$lookups, 'No database lookup for PHP_INT_MIN');
+    }
+
+    #[Test]
     public function resolveDatabaseRowPageIdReplacesNegativePid(): void
     {
         TestablePageIdUtility::$records['tt_content:817'] = 1;

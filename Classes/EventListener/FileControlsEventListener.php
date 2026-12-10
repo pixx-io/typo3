@@ -75,7 +75,6 @@ final class FileControlsEventListener
             'style' => 'margin-left:5px',
             'data-dom' => htmlspecialchars($objectPrefix),
             'data-pid' => (string)($databaseRow['pid'] ?? 0),
-            'data-table' => $event->getTableName(),
             'data-key' => $this->applicationId,
             'data-uid' => uniqid(),
         ];

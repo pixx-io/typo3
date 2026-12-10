@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Pixxio\PixxioExtension\Utility;
 
 use TYPO3\CMS\Backend\Utility\BackendUtility;
+use TYPO3\CMS\Core\Log\LogManager;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 
 /**
  * Resolves the raw pid TYPO3 puts into databaseRow['pid'] to a real page id.
@@ -34,11 +36,12 @@ class PageIdUtility
             return $pageId;
         }
 
-        if ($tableName === '' || !isset($GLOBALS['TCA'][$tableName])) {
+        // PHP_INT_MIN has no positive int counterpart; no real record uid is that large anyway
+        if ($pageId === PHP_INT_MIN || $tableName === '' || !isset($GLOBALS['TCA'][$tableName])) {
             return 0;
         }
 
-        return static::fetchPageIdOfNeighbourRecord($tableName, abs($pageId));
+        return static::fetchPageIdOfNeighbourRecord($tableName, -$pageId);
     }
 
     /**
@@ -56,6 +59,16 @@ class PageIdUtility
     {
         $neighbourRecord = BackendUtility::getRecord($tableName, $uid, 'pid');
 
-        return is_array($neighbourRecord) ? (int)($neighbourRecord['pid'] ?? 0) : 0;
+        if (!is_array($neighbourRecord)) {
+            // E.g. the neighbour was deleted after the form was opened. The global configuration
+            // is used then, which is easy to miss - so leave a trace in the log.
+            GeneralUtility::makeInstance(LogManager::class)->getLogger(static::class)->warning(
+                'pixx.io: could not resolve the page id of a new record, the global configuration is used',
+                ['table' => $tableName, 'neighbourUid' => $uid]
+            );
+            return 0;
+        }
+
+        return (int)($neighbourRecord['pid'] ?? 0);
     }
 }
