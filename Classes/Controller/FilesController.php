@@ -10,6 +10,8 @@ use Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent;
 use Pixxio\PixxioExtension\Event\MetaDataPersistContext;
 use Pixxio\PixxioExtension\Utility\ConfigurationUtility;
 use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerAwareInterface;
+use Psr\Log\LoggerAwareTrait;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\Console\Helper\Table;
@@ -32,8 +34,10 @@ use TYPO3\CMS\Core\Utility\ExtensionManagementUtility;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Extbase\Persistence\PersistenceManagerInterface;
 
-class FilesController
+class FilesController implements LoggerAwareInterface
 {
+    use LoggerAwareTrait;
+
     /**
      * @var array<string, string>
      */
@@ -129,7 +133,12 @@ class FilesController
         $parsedBody = $this->getJSONRequest($request)->getParsedBody();
 
         if (is_object($parsedBody) && isset($parsedBody->pid)) {
-            $pageId = (int)$parsedBody->pid;
+            // FileControlsEventListener already resolves a negative pid ("insert after another
+            // record") to the real page id before it is written to data-pid. A negative value
+            // can only come from forms rendered before that fix or from manipulated requests;
+            // it is not a page id, so fall back to the global configuration.
+            $pageId = max(0, (int)$parsedBody->pid);
+
             $this->extensionConfiguration = ConfigurationUtility::getConfigurationForDatabaseRow([
                 'pid' => $pageId,
             ]);
@@ -589,11 +598,7 @@ class FilesController
         $configurationGroups = $this->groupFilesBySyncConfiguration($files);
         $io->writeln('Sync groups by site/configuration: ' . count($configurationGroups));
 
-        foreach ($configurationGroups as $group) {
-            $this->syncGroup($group['files'], $group['configuration'], $group['label'], $group['site_identifier'], $io);
-        }
-
-        return true;
+        return $this->syncConfigurationGroups($configurationGroups, $io);
     }
 
     /**
@@ -687,11 +692,7 @@ class FilesController
         $configurationGroups = $this->groupFilesBySyncConfiguration($files);
         $io->writeln('Sync groups by site/configuration: ' . count($configurationGroups));
 
-        foreach ($configurationGroups as $group) {
-            $this->syncGroup($group['files'], $group['configuration'], $group['label'], $group['site_identifier'], $io);
-        }
-
-        return true;
+        return $this->syncConfigurationGroups($configurationGroups, $io);
     }
 
     /**
@@ -735,10 +736,49 @@ class FilesController
     }
 
     /**
+     * Sync every configuration group.
+     *
+     * A failing group (e.g. a site whose credentials are missing) must not abort the whole
+     * run - the remaining groups are still synced and the command reports a failure at the end.
+     *
+     * @param array<int, array<string, mixed>> $configurationGroups
+     * @return bool False if at least one group failed
+     */
+    protected function syncConfigurationGroups(array $configurationGroups, mixed $io): bool
+    {
+        $success = true;
+
+        foreach ($configurationGroups as $group) {
+            try {
+                $this->syncGroup(
+                    $group['files'],
+                    $group['configuration'],
+                    $group['label'],
+                    $group['site_identifier'],
+                    $io
+                );
+            } catch (\Throwable $error) {
+                $success = false;
+                $io->error(
+                    'Sync group "' . $group['label'] . '" failed and was skipped: ' . $error->getMessage()
+                );
+                // The console output is usually lost in scheduler runs, so keep the full exception in the log
+                $this->logger?->error('pixx.io sync group failed and was skipped', [
+                    'group' => $group['label'],
+                    'site_identifier' => $group['site_identifier'],
+                    'exception' => $error,
+                ]);
+            }
+        }
+
+        return $success;
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $files
      * @param array<string, mixed> $configuration
      */
-    private function syncGroup(array $files, array $configuration, string $groupLabel, string $siteIdentifier, mixed $io): void
+    protected function syncGroup(array $files, array $configuration, string $groupLabel, string $siteIdentifier, mixed $io): void
     {
         $this->extensionConfiguration = $configuration;
         $this->siteIdentifier = $siteIdentifier;
