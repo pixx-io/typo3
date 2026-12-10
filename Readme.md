@@ -168,6 +168,69 @@ The parameters are only evaluated for the source formats JPEG, PNG, GIF, WebP an
 
 It's possible to sync the alt text. Therefore you have to define the name of the metadata, which you would like to synchronize.
 
+#### Additional metadata fields (`additional_metadata_fields`)
+
+You can import and sync any further metadata fields from your pixx.io Mediaspace, e.g. custom fields like a project name or a campaign ID. Enter the names of the metadata fields as a comma-separated list:
+
+```
+additional_metadata_fields = ProjectName,CampaignID,UsageRights,Department
+```
+
+The values are stored as JSON in the field `pixxio_custom_metadata` of the file metadata, both on import and during the sync (with `update_metadata` enabled). Only fields with a value are stored. For selection fields the name of the selected option is stored; multi-select fields are stored as a list of option names. If none of the fields has a value, the stored JSON is cleared.
+
+You can use the values in your Fluid templates with the `pixxio:customMetadata` ViewHelper. Single values are HTML-escaped when output. The `pixxio` namespace is registered globally, so no namespace import is needed. `file` can be a file or a file reference:
+
+```html
+<f:variable name="customMeta" value="{pixxio:customMetadata(file: file)}" />
+
+<f:if condition="{customMeta.ProjectName}">
+    <p>Project: {customMeta.ProjectName}</p>
+</f:if>
+
+<!-- Fields with multiple values are lists -->
+<f:for each="{customMeta.Channels}" as="channel">
+    <span>{channel}</span>
+</f:for>
+
+<!-- Or read a single field directly -->
+<span class="campaign-id">{pixxio:customMetadata(file: file, field: 'CampaignID')}</span>
+```
+
+**Note:** The field names must match the metadata field names in pixx.io exactly (case-sensitive). Files imported before a field was added get the value with the next sync.
+
+#### Modify metadata before it is saved (PSR-14 event)
+
+To meet special needs in your project, you can change the metadata before it is saved to `sys_file_metadata`. Register a PSR-14 event listener for `Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent`. The event is dispatched when a file is imported and when the sync updates the metadata (with `update_metadata` enabled).
+
+The event provides:
+
+- `getAdditionalFields()` / `setAdditionalFields()`: the metadata fields that will be saved
+- `getPixxioFile()`: the file as returned by the pixx.io API, including all its metadata
+- `getFileUid()`: the uid of the `sys_file` record
+- `getContext()`: `MetaDataPersistContext::Import` or `MetaDataPersistContext::Sync`
+
+```php
+<?php
+
+namespace Vendor\Site\EventListener;
+
+use Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent;
+use TYPO3\CMS\Core\Attribute\AsEventListener;
+
+#[AsEventListener(identifier: 'site/pixxio-metadata')]
+final class PixxioMetaDataListener
+{
+    public function __invoke(BeforeMetaDataPersistEvent $event): void
+    {
+        $fields = $event->getAdditionalFields();
+        $fields['tx_site_project'] = $event->getPixxioFile()->metadata->ProjectName ?? '';
+        $event->setAdditionalFields($fields);
+    }
+}
+```
+
+**Note:** The fields the extension needs for its own operation (`pixxio_file_id`, `pixxio_mediaspace`, `pixxio_site_identifier`, `pixxio_last_sync_stamp`, `pixxio_downloadformat`, `pixxio_is_direct_link`, `pixxio_direct_link` and `tx_pixxioextension_licensereleases`) are reset after the event. Changes to them have no effect.
+
 ### Sync
 
 See [docs/sync.md](./docs/sync.md) for detailed information about the sync process.

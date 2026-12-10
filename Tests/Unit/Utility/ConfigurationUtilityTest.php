@@ -88,4 +88,20 @@ class ConfigurationUtilityTest extends UnitTestCase
 
         self::assertSame('https://subdomain.example.pixx.io/api/v2/', $result);
     }
+
+    #[Test]
+    public function parseFieldListTrimsAndDropsEmptyEntries(): void
+    {
+        self::assertSame(
+            ['ProjectName', 'CampaignID', 'Usage Rights'],
+            ConfigurationUtility::parseFieldList(' ProjectName,, CampaignID ,Usage Rights, ')
+        );
+    }
+
+    #[Test]
+    public function parseFieldListReturnsEmptyArrayForEmptyValue(): void
+    {
+        self::assertSame([], ConfigurationUtility::parseFieldList(''));
+        self::assertSame([], ConfigurationUtility::parseFieldList(' , '));
+    }
 }
