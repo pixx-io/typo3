@@ -52,6 +52,14 @@ $temporaryPixxioFields = [
         'readOnly' => true,
         'type' => 'input',
       ]
+    ],    'pixxio_custom_metadata' => [
+      'exclude' => 0,
+      'label' => 'pixx.io Custom Metadata (JSON)',
+      'config' => [
+        'readOnly' => true,
+        'type' => 'text',
+        'rows' => 3,
+      ]
     ],
 ];
  
@@ -88,6 +96,12 @@ $temporaryPixxioFields = [
 \TYPO3\CMS\Core\Utility\ExtensionManagementUtility::addToAllTCAtypes(
   'sys_file_metadata',
   'pixxio_direct_link',
+  '',
+  'after:title'
+);
+\TYPO3\CMS\Core\Utility\ExtensionManagementUtility::addToAllTCAtypes(
+  'sys_file_metadata',
+  'pixxio_custom_metadata',
   '',
   'after:title'
 );

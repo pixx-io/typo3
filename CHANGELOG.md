@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Feat: Import and sync additional metadata fields from pixx.io (`additional_metadata_fields`), stored as JSON in `pixxio_custom_metadata` for use in Fluid templates
+- Feat: New Fluid ViewHelper `pixxio:customMetadata` to read these fields in templates
+
 ## 3.6.0
 
 - Feat: Use the FAL API to handle file uploads, allowing the use of different FAL adapters.

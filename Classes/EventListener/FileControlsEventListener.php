@@ -123,6 +123,12 @@ final class FileControlsEventListener
             $iframeUrl .= '&metadata=' . urlencode($extensionConfiguration['alt_text']);
         }
 
+        // Request the configured custom metadata fields, so they are available on import
+        $additionalFields = ConfigurationUtility::parseFieldList((string)($extensionConfiguration['additional_metadata_fields'] ?? ''));
+        foreach (array_diff($additionalFields, $metadataFields) as $fieldName) {
+            $iframeUrl .= '&metadata=' . urlencode($fieldName);
+        }
+
         // Add allowedDownloadFormats parameter if configured
         if (isset($extensionConfiguration['allowed_download_formats']) && !empty($extensionConfiguration['allowed_download_formats'])) {
             $allowedFormats = $extensionConfiguration['allowed_download_formats'];
