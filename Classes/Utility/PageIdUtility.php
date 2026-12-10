@@ -7,6 +7,7 @@ namespace Pixxio\PixxioExtension\Utility;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Log\LogManager;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
+use TYPO3\CMS\Core\Utility\MathUtility;
 
 /**
  * Resolves the raw pid TYPO3 puts into databaseRow['pid'] to a real page id.
@@ -22,6 +23,11 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
  *
  * Everything that derives a site from the page id has to resolve that value first,
  * otherwise neither the site settings nor the site identifier can be determined.
+ *
+ * For fields on an existing page record itself (table "pages", e.g. the "media" field) the
+ * pid is the parent page - 0 for the root page of a site. Like the core
+ * (\TYPO3\CMS\Backend\Form\FormDataProvider\DatabaseEffectivePid) the page's own uid is
+ * used then, so the site of the page is found. New pages keep the pid resolution.
  */
 class PageIdUtility
 {
@@ -50,9 +56,40 @@ class PageIdUtility
      */
     public static function resolveDatabaseRowPageId(array $databaseRow, string $tableName): array
     {
-        $databaseRow['pid'] = static::resolvePageId((int)($databaseRow['pid'] ?? 0), $tableName);
+        $ownPageId = $tableName === 'pages' ? static::getEffectivePageIdOfPageRecord($databaseRow) : 0;
+
+        $databaseRow['pid'] = $ownPageId > 0
+            ? $ownPageId
+            : static::resolvePageId((int)($databaseRow['pid'] ?? 0), $tableName);
 
         return $databaseRow;
+    }
+
+    /**
+     * Page id of an existing page record, following the core's DatabaseEffectivePid:
+     * a translation points to its default language page, a workspace version to its live page.
+     *
+     * @param array<string, mixed> $pageRow
+     * @return int 0 for new pages (uid "NEW...") or invalid rows
+     */
+    protected static function getEffectivePageIdOfPageRecord(array $pageRow): int
+    {
+        if (!MathUtility::canBeInterpretedAsInteger($pageRow['uid'] ?? null) || (int)$pageRow['uid'] <= 0) {
+            return 0;
+        }
+
+        foreach (['l10n_parent', 't3ver_oid'] as $field) {
+            $value = $pageRow[$field] ?? 0;
+            // FormEngine has already turned select fields like l10n_parent into arrays here
+            if (is_array($value)) {
+                $value = reset($value);
+            }
+            if (MathUtility::canBeInterpretedAsInteger($value) && (int)$value > 0) {
+                return (int)$value;
+            }
+        }
+
+        return (int)$pageRow['uid'];
     }
 
     protected static function fetchPageIdOfNeighbourRecord(string $tableName, int $uid): int
