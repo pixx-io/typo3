@@ -157,4 +157,78 @@ class PageIdUtilityTest extends UnitTestCase
 
         self::assertSame(0, $databaseRow['pid']);
     }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdUsesOwnUidForExistingRootPage(): void
+    {
+        // Root page of a site: pid 0 would fall back to the global configuration
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(['uid' => 1, 'pid' => 0], 'pages');
+
+        self::assertSame(1, $databaseRow['pid']);
+        self::assertSame([], TestablePageIdUtility::$lookups, 'No database lookup needed');
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdUsesOwnUidForExistingSubpage(): void
+    {
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(['uid' => 12, 'pid' => 1], 'pages');
+
+        self::assertSame(12, $databaseRow['pid']);
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdAcceptsNumericStringUidForPages(): void
+    {
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(['uid' => '12', 'pid' => 1], 'pages');
+
+        self::assertSame(12, $databaseRow['pid']);
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdUsesDefaultLanguagePageForTranslatedPage(): void
+    {
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(
+            ['uid' => 20, 'pid' => 0, 'l10n_parent' => [1]],
+            'pages'
+        );
+
+        self::assertSame(1, $databaseRow['pid']);
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdUsesLivePageForWorkspaceVersion(): void
+    {
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(
+            ['uid' => 30, 'pid' => 0, 'l10n_parent' => [0], 't3ver_oid' => 1],
+            'pages'
+        );
+
+        self::assertSame(1, $databaseRow['pid']);
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdResolvesPidForNewPage(): void
+    {
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(['uid' => 'NEW123', 'pid' => 5], 'pages');
+
+        self::assertSame(5, $databaseRow['pid']);
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdResolvesNegativePidForNewPage(): void
+    {
+        TestablePageIdUtility::$records['pages:42'] = 7;
+
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(['uid' => 'NEW123', 'pid' => -42], 'pages');
+
+        self::assertSame(7, $databaseRow['pid']);
+    }
+
+    #[Test]
+    public function resolveDatabaseRowPageIdKeepsPidForContentElements(): void
+    {
+        $databaseRow = TestablePageIdUtility::resolveDatabaseRowPageId(['uid' => 817, 'pid' => 1], 'tt_content');
+
+        self::assertSame(1, $databaseRow['pid']);
+    }
 }

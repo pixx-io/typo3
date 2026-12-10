@@ -58,7 +58,8 @@ final class FileControlsEventListener
     {
         // TYPO3 hands over a negative pid when the record is created relative to another
         // record ("insert after"). Resolve it to the real page id before anything derives
-        // a site from it, see PageIdUtility.
+        // a site from it. For fields on a page record itself the page's own uid is used, so the
+        // root page of a site does not fall back to the global configuration, see PageIdUtility.
         $databaseRow = PageIdUtility::resolveDatabaseRowPageId(
             $event->getDatabaseRow(),
             $event->getTableName()
