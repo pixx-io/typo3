@@ -6,7 +6,8 @@ namespace Pixxio\PixxioExtension\Controller;
 
 use Pixxio\PixxioExtension\Domain\Model\LicenseRelease;
 use Pixxio\PixxioExtension\Domain\Repository\LicenseReleaseRepository;
-use Pixxio\PixxioExtension\Event\MetaDataAfterPopulateEvent;
+use Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent;
+use Pixxio\PixxioExtension\Event\MetaDataPersistContext;
 use Pixxio\PixxioExtension\Utility\ConfigurationUtility;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -48,6 +49,21 @@ class FilesController
     ];
 
     /**
+     * Metadata fields the extension needs for its own operation. Listeners of
+     * BeforeMetaDataPersistEvent cannot change, add or remove them.
+     */
+    public const PROTECTED_METADATA_FIELDS = [
+        'pixxio_file_id',
+        'pixxio_mediaspace',
+        'pixxio_site_identifier',
+        'pixxio_last_sync_stamp',
+        'pixxio_downloadformat',
+        'pixxio_is_direct_link',
+        'pixxio_direct_link',
+        'tx_pixxioextension_licensereleases',
+    ];
+
+    /**
      * @var array<string, mixed>
      */
     protected array $extensionConfiguration;
@@ -62,6 +78,34 @@ class FilesController
         private readonly EventDispatcherInterface $eventDispatcher,
     ) {
         $this->extensionConfiguration = ConfigurationUtility::getExtensionConfiguration();
+    }
+
+    /**
+     * Lets listeners adjust the metadata before it is persisted. Protected
+     * fields are reset to the values the extension assembled.
+     *
+     * @param array<string, mixed> $additionalFields
+     * @return array<string, mixed>
+     */
+    protected function dispatchBeforeMetaDataPersistEvent(
+        array $additionalFields,
+        \stdClass $pixxioFile,
+        int $fileUid,
+        MetaDataPersistContext $context
+    ): array {
+        $event = new BeforeMetaDataPersistEvent($additionalFields, $pixxioFile, $fileUid, $context);
+        $this->eventDispatcher->dispatch($event);
+        $result = $event->getAdditionalFields();
+
+        foreach (self::PROTECTED_METADATA_FIELDS as $field) {
+            if (array_key_exists($field, $additionalFields)) {
+                $result[$field] = $additionalFields[$field];
+            } else {
+                unset($result[$field]);
+            }
+        }
+
+        return $result;
     }
 
     public function hasExt(string $key): bool
@@ -883,11 +927,15 @@ class FilesController
                     $io->writeln('  - Custom metadata fields: ' . implode(', ', array_keys($customMetadata)));
                 }
 
-                $event = new MetaDataAfterPopulateEvent($additionalFields, $pixxioFile);
-                $this->eventDispatcher->dispatch($event);
+                $additionalFields = $this->dispatchBeforeMetaDataPersistEvent(
+                    $additionalFields,
+                    $pixxioFile,
+                    (int)$file['uid'],
+                    MetaDataPersistContext::Sync
+                );
 
                 $io->writeln('Update metadata for ' . $pixxioFile->id);
-                $metadata->update($file['uid'], $event->getAdditionalFields());
+                $metadata->update($file['uid'], $additionalFields);
             }
         }
 
@@ -1366,11 +1414,15 @@ class FilesController
 
             $additionalFields['pixxio_custom_metadata'] = $this->encodeCustomMetadata($this->getAdditionalCustomMetadata($file));
 
-            $event = new MetaDataAfterPopulateEvent($additionalFields, $file);
-            $this->eventDispatcher->dispatch($event);
+            $additionalFields = $this->dispatchBeforeMetaDataPersistEvent(
+                $additionalFields,
+                $file,
+                (int)$importedFileUid,
+                MetaDataPersistContext::Import
+            );
 
             $metaDataRepository = GeneralUtility::makeInstance(MetaDataRepository::class);
-            $metaDataRepository->update($importedFileUid, $event->getAdditionalFields());
+            $metaDataRepository->update($importedFileUid, $additionalFields);
         }
         return $importedFiles;
     }

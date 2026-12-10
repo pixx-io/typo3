@@ -198,9 +198,38 @@ You can use the values in your Fluid templates with the `pixxio:customMetadata` 
 
 **Note:** The field names must match the metadata field names in pixx.io exactly (case-sensitive). Files imported before a field was added get the value with the next sync.
 
-To meet special needs in your project you can modify the metadata before being persisted
-by creating a PSR-14 event listener listening for the Pixxio\PixxioExtension\Event\MetaDataAfterPopulateEvent
-event.
+#### Modify metadata before it is saved (PSR-14 event)
+
+To meet special needs in your project, you can change the metadata before it is saved to `sys_file_metadata`. Register a PSR-14 event listener for `Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent`. The event is dispatched when a file is imported and when the sync updates the metadata (with `update_metadata` enabled).
+
+The event provides:
+
+- `getAdditionalFields()` / `setAdditionalFields()`: the metadata fields that will be saved
+- `getPixxioFile()`: the file as returned by the pixx.io API, including all its metadata
+- `getFileUid()`: the uid of the `sys_file` record
+- `getContext()`: `MetaDataPersistContext::Import` or `MetaDataPersistContext::Sync`
+
+```php
+<?php
+
+namespace Vendor\Site\EventListener;
+
+use Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent;
+use TYPO3\CMS\Core\Attribute\AsEventListener;
+
+#[AsEventListener(identifier: 'site/pixxio-metadata')]
+final class PixxioMetaDataListener
+{
+    public function __invoke(BeforeMetaDataPersistEvent $event): void
+    {
+        $fields = $event->getAdditionalFields();
+        $fields['tx_site_project'] = $event->getPixxioFile()->metadata->ProjectName ?? '';
+        $event->setAdditionalFields($fields);
+    }
+}
+```
+
+**Note:** The fields the extension needs for its own operation (`pixxio_file_id`, `pixxio_mediaspace`, `pixxio_site_identifier`, `pixxio_last_sync_stamp`, `pixxio_downloadformat`, `pixxio_is_direct_link`, `pixxio_direct_link` and `tx_pixxioextension_licensereleases`) are reset after the event. Changes to them have no effect.
 
 ### Sync
 
