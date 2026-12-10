@@ -168,6 +168,36 @@ The parameters are only evaluated for the source formats JPEG, PNG, GIF, WebP an
 
 It's possible to sync the alt text. Therefore you have to define the name of the metadata, which you would like to synchronize.
 
+#### Additional metadata fields (`additional_metadata_fields`)
+
+You can import and sync any further metadata fields from your pixx.io Mediaspace, e.g. custom fields like a project name or a campaign ID. Enter the names of the metadata fields as a comma-separated list:
+
+```
+additional_metadata_fields = ProjectName,CampaignID,UsageRights,Department
+```
+
+The values are stored as JSON in the field `pixxio_custom_metadata` of the file metadata, both on import and during the sync (with `update_metadata` enabled). Only fields with a value are stored. Fields with multiple values (e.g. multi-select fields) are stored as a list. If none of the fields has a value, the stored JSON is cleared.
+
+You can use the values in your Fluid templates with the `pixxio:customMetadata` ViewHelper. The `pixxio` namespace is registered globally, so no namespace import is needed. `file` can be a file or a file reference:
+
+```html
+<f:variable name="customMeta" value="{pixxio:customMetadata(file: file)}" />
+
+<f:if condition="{customMeta.ProjectName}">
+    <p>Project: {customMeta.ProjectName}</p>
+</f:if>
+
+<!-- Fields with multiple values are lists -->
+<f:for each="{customMeta.Channels}" as="channel">
+    <span>{channel}</span>
+</f:for>
+
+<!-- Or read a single field directly -->
+<span class="campaign-id">{pixxio:customMetadata(file: file, field: 'CampaignID')}</span>
+```
+
+**Note:** The field names must match the metadata field names in pixx.io exactly (case-sensitive). Files imported before a field was added get the value with the next sync.
+
 ### Sync
 
 See [docs/sync.md](./docs/sync.md) for detailed information about the sync process.

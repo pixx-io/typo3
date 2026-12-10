@@ -156,4 +156,97 @@ class FilesControllerTest extends UnitTestCase
         // Assert
         self::assertEquals('testfile_1', $result);
     }
+
+    /**
+     * Subject with real implementations (no mocked methods) and the given extension configuration
+     *
+     * @param array<string, mixed> $extensionConfiguration
+     */
+    private function createRealSubject(array $extensionConfiguration = []): MockObject&AccessibleObjectInterface
+    {
+        $subject = $this->getMockBuilder($this->buildAccessibleProxy(FilesController::class))
+            ->disableOriginalConstructor()
+            ->onlyMethods([])
+            ->getMock();
+        $subject->_set('extensionConfiguration', $extensionConfiguration);
+        return $subject;
+    }
+
+    /**
+     * @param array<string, mixed> $metadata
+     */
+    private function createPixxioFile(array $metadata): object
+    {
+        return (object)[
+            'metadataFields' => array_map(
+                static fn(string $name, mixed $value): object => (object)['name' => $name, 'value' => $value],
+                array_keys($metadata),
+                array_values($metadata)
+            ),
+        ];
+    }
+
+    #[Test]
+    public function getAdditionalCustomMetadataReturnsEmptyArrayWithoutConfiguration(): void
+    {
+        $result = $this->createRealSubject()->_call('getAdditionalCustomMetadata', $this->createPixxioFile(['ProjectName' => 'Alpha']));
+
+        self::assertSame([], $result);
+    }
+
+    #[Test]
+    public function getAdditionalCustomMetadataExtractsConfiguredFieldsOnly(): void
+    {
+        $subject = $this->createRealSubject([
+            'additional_metadata_fields' => ' ProjectName , ,CampaignID,Missing,Empty',
+        ]);
+        $file = $this->createPixxioFile([
+            'ProjectName' => 'Alpha',
+            'CampaignID' => 42,
+            'Empty' => '',
+            'NotConfigured' => 'ignored',
+        ]);
+
+        $result = $subject->_call('getAdditionalCustomMetadata', $file);
+
+        self::assertSame(['ProjectName' => 'Alpha', 'CampaignID' => 42], $result);
+    }
+
+    #[Test]
+    public function getAdditionalCustomMetadataKeepsArrayValues(): void
+    {
+        $subject = $this->createRealSubject(['additional_metadata_fields' => 'Channels,NoChannels']);
+        $file = $this->createPixxioFile(['Channels' => ['Web', 'Print'], 'NoChannels' => []]);
+
+        $result = $subject->_call('getAdditionalCustomMetadata', $file);
+
+        self::assertSame(['Channels' => ['Web', 'Print']], $result);
+    }
+
+    #[Test]
+    public function encodeCustomMetadataReturnsEmptyStringForEmptyMetadata(): void
+    {
+        self::assertSame('', $this->createRealSubject()->_call('encodeCustomMetadata', []));
+    }
+
+    #[Test]
+    public function encodeCustomMetadataReturnsUnescapedJson(): void
+    {
+        $result = $this->createRealSubject()->_call('encodeCustomMetadata', [
+            'Projekt' => 'Größe/Umfang',
+            'Channels' => ['Web', 'Print'],
+        ]);
+
+        self::assertSame('{"Projekt":"Größe/Umfang","Channels":["Web","Print"]}', $result);
+    }
+
+    #[Test]
+    public function encodeCustomMetadataSubstitutesInvalidUtf8(): void
+    {
+        $result = $this->createRealSubject()->_call('encodeCustomMetadata', ['Broken' => "a\xB1b"]);
+
+        self::assertIsString($result);
+        self::assertNotSame('', $result);
+        self::assertSame(['Broken' => "a\u{FFFD}b"], json_decode($result, true));
+    }
 }

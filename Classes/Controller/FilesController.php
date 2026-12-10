@@ -23,7 +23,6 @@ use TYPO3\CMS\Core\Resource\Index\MetaDataRepository;
  * Base error code for pixx.io extension exceptions
  */
 const TYPO3_PIXXIO_EXT_NUM = 1600000000;
-
 use TYPO3\CMS\Core\Resource\ResourceFactory;
 use TYPO3\CMS\Core\Site\SiteFinder;
 use TYPO3\CMS\Core\Utility\ExtensionManagementUtility;
@@ -341,43 +340,48 @@ class FilesController
     }
 
     /**
-     * Extract additional custom metadata fields from pixx.io file based on extension configuration
-     * 
-     * @param object $pixxioFile The pixx.io file object
-      * @return array<string, mixed> Associative array of custom metadata fields
+     * Extract the additional custom metadata fields configured in `additional_metadata_fields`
+     * from a pixx.io file. Array values (e.g. multi-select fields) are kept as arrays.
+     *
+     * @param object $pixxioFile The pixx.io file object (needs a `metadataFields` list)
+     * @return array<string, mixed> Field name => value, only for fields with a value
      */
-    private function getAdditionalCustomMetadata($pixxioFile): array
+    protected function getAdditionalCustomMetadata(object $pixxioFile): array
     {
         $customMetadata = [];
+        $fieldNames = ConfigurationUtility::parseFieldList((string)($this->extensionConfiguration['additional_metadata_fields'] ?? ''));
 
-        // Check if additional metadata fields are configured
-        if (empty($this->extensionConfiguration['additional_metadata_fields'])) {
-            return $customMetadata;
-        }
-
-        // Parse comma-separated field names
-        $fieldNames = array_map('trim', explode(',', $this->extensionConfiguration['additional_metadata_fields']));
-
-        // Extract each configured field from pixx.io metadata
         foreach ($fieldNames as $fieldName) {
-            if (empty($fieldName)) {
-                continue;
-            }
-
             $value = $this->getMetadataField($pixxioFile, $fieldName);
-
-            // Only add if value exists
-            if ($value !== '' && $value !== null) {
-                // Handle arrays by converting to comma-separated string
-                if (is_array($value)) {
-                    $customMetadata[$fieldName] = $value;
-                } else {
-                    $customMetadata[$fieldName] = $value;
-                }
+            if ($value !== '' && $value !== null && $value !== []) {
+                $customMetadata[$fieldName] = $value;
             }
         }
 
         return $customMetadata;
+    }
+
+    /**
+     * Encode the custom metadata as JSON for `pixxio_custom_metadata`.
+     * Returns an empty string if there is nothing to store, so stale values get cleared.
+     *
+     * @param array<string, mixed> $customMetadata
+     */
+    protected function encodeCustomMetadata(array $customMetadata): string
+    {
+        if ($customMetadata === []) {
+            return '';
+        }
+
+        try {
+            return json_encode(
+                $customMetadata,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
+            );
+        } catch (\JsonException) {
+            // Never store `false` in the database; an empty value is the safe fallback
+            return '';
+        }
     }
 
     /**
@@ -848,13 +852,13 @@ class FilesController
                     $additionalFields = array_merge($additionalFields, $this->getMetadataWithFilemetadataExt($pixxioFile));
                 }
 
-                // Add custom metadata fields as JSON
-                $customMetadata = $this->getAdditionalCustomMetadata($pixxioFile);
-                if (!empty($customMetadata)) {
-                    $additionalFields['pixxio_custom_metadata'] = json_encode($customMetadata, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                    $io->writeln('  - Added ' . count($customMetadata) . ' custom metadata fields: ' . implode(', ', array_keys($customMetadata)));
-                }
+                $additionalFields['tx_pixxioextension_licensereleases'] = $this->licenseReleasesSync($pixxioFile, $file);
 
+                $customMetadata = $this->getAdditionalCustomMetadata($pixxioFile);
+                $additionalFields['pixxio_custom_metadata'] = $this->encodeCustomMetadata($customMetadata);
+                if ($customMetadata !== []) {
+                    $io->writeln('  - Custom metadata fields: ' . implode(', ', array_keys($customMetadata)));
+                }
 
                 $io->writeln('Update metadata for ' . $pixxioFile->id);
                 $metadata->update($file['uid'], $additionalFields);
@@ -1334,12 +1338,7 @@ class FilesController
                 $additionalFields = array_merge($additionalFields, $this->getMetadataWithFilemetadataExt($file));
             }
 
-            // Add custom metadata fields as JSON
-            $customMetadata = $this->getAdditionalCustomMetadata($file);
-            if (!empty($customMetadata)) {
-                $additionalFields['pixxio_custom_metadata'] = json_encode($customMetadata, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            }
-
+            $additionalFields['pixxio_custom_metadata'] = $this->encodeCustomMetadata($this->getAdditionalCustomMetadata($file));
 
             $metaDataRepository = GeneralUtility::makeInstance(MetaDataRepository::class);
             $metaDataRepository->update($importedFileUid, $additionalFields);
