@@ -224,6 +224,24 @@ class FilesControllerTest extends UnitTestCase
     }
 
     #[Test]
+    public function getAdditionalCustomMetadataUsesNamesOfSelectionOptions(): void
+    {
+        $subject = $this->createRealSubject(['additional_metadata_fields' => 'Channels,Region,Empty']);
+        $file = $this->createPixxioFile([
+            'Channels' => [
+                (object)['id' => 1, 'name' => 'Web', 'order' => 'n'],
+                (object)['id' => 2, 'name' => 'Print', 'order' => 'u'],
+            ],
+            'Region' => (object)['id' => 3, 'name' => 'Europe', 'order' => 'a'],
+            'Empty' => [],
+        ]);
+
+        $result = $subject->_call('getAdditionalCustomMetadata', $file);
+
+        self::assertSame(['Channels' => ['Web', 'Print'], 'Region' => 'Europe'], $result);
+    }
+
+    #[Test]
     public function encodeCustomMetadataReturnsEmptyStringForEmptyMetadata(): void
     {
         self::assertSame('', $this->createRealSubject()->_call('encodeCustomMetadata', []));

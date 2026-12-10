@@ -21,7 +21,15 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
  */
 final class CustomMetadataViewHelper extends AbstractViewHelper
 {
-    protected $escapeOutput = false;
+    /**
+     * String results (single fields) are HTML-escaped; arrays are passed through untouched by Fluid.
+     */
+    protected $escapeOutput = true;
+
+    /**
+     * The JSON input must not be HTML-escaped, otherwise it can't be decoded.
+     */
+    protected $escapeChildren = false;
 
     public function initializeArguments(): void
     {

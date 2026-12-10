@@ -76,4 +76,15 @@ class CustomMetadataViewHelperTest extends UnitTestCase
     {
         self::assertSame(['ProjectName' => 'Alpha', 'Channels' => ['Web', 'Print']], $this->render([], self::JSON));
     }
+
+    #[Test]
+    public function outputIsEscapedButJsonInputIsNot(): void
+    {
+        $viewHelper = new CustomMetadataViewHelper();
+
+        // Single field values from pixx.io must be HTML-escaped (XSS)
+        self::assertTrue($viewHelper->isOutputEscapingEnabled());
+        // Inline JSON input ({... -> pixxio:customMetadata()}) must reach json_decode unescaped
+        self::assertFalse($viewHelper->isChildrenEscapingEnabled());
+    }
 }

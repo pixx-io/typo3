@@ -341,7 +341,7 @@ class FilesController
 
     /**
      * Extract the additional custom metadata fields configured in `additional_metadata_fields`
-     * from a pixx.io file. Array values (e.g. multi-select fields) are kept as arrays.
+     * from a pixx.io file. Multi-select fields become a list of option names.
      *
      * @param object $pixxioFile The pixx.io file object (needs a `metadataFields` list)
      * @return array<string, mixed> Field name => value, only for fields with a value
@@ -352,13 +352,33 @@ class FilesController
         $fieldNames = ConfigurationUtility::parseFieldList((string)($this->extensionConfiguration['additional_metadata_fields'] ?? ''));
 
         foreach ($fieldNames as $fieldName) {
-            $value = $this->getMetadataField($pixxioFile, $fieldName);
+            $value = $this->normalizeCustomMetadataValue($this->getMetadataField($pixxioFile, $fieldName));
             if ($value !== '' && $value !== null && $value !== []) {
                 $customMetadata[$fieldName] = $value;
             }
         }
 
         return $customMetadata;
+    }
+
+    /**
+     * Selection values come as objects ({id, name, order}); only their name is relevant for templates.
+     * Multi-selections become a list of names, all other values are kept as they are.
+     */
+    protected function normalizeCustomMetadataValue(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_values(array_map(
+                static fn(mixed $item): mixed => ($item instanceof \stdClass && isset($item->name)) ? $item->name : $item,
+                $value
+            ));
+        }
+
+        if ($value instanceof \stdClass && isset($value->name)) {
+            return $value->name;
+        }
+
+        return $value;
     }
 
     /**

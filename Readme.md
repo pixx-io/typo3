@@ -176,9 +176,9 @@ You can import and sync any further metadata fields from your pixx.io Mediaspace
 additional_metadata_fields = ProjectName,CampaignID,UsageRights,Department
 ```
 
-The values are stored as JSON in the field `pixxio_custom_metadata` of the file metadata, both on import and during the sync (with `update_metadata` enabled). Only fields with a value are stored. Fields with multiple values (e.g. multi-select fields) are stored as a list. If none of the fields has a value, the stored JSON is cleared.
+The values are stored as JSON in the field `pixxio_custom_metadata` of the file metadata, both on import and during the sync (with `update_metadata` enabled). Only fields with a value are stored. For selection fields the name of the selected option is stored; multi-select fields are stored as a list of option names. If none of the fields has a value, the stored JSON is cleared.
 
-You can use the values in your Fluid templates with the `pixxio:customMetadata` ViewHelper. The `pixxio` namespace is registered globally, so no namespace import is needed. `file` can be a file or a file reference:
+You can use the values in your Fluid templates with the `pixxio:customMetadata` ViewHelper. Single values are HTML-escaped when output. The `pixxio` namespace is registered globally, so no namespace import is needed. `file` can be a file or a file reference:
 
 ```html
 <f:variable name="customMeta" value="{pixxio:customMetadata(file: file)}" />
