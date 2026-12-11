@@ -6,7 +6,12 @@ namespace Pixxio\PixxioExtension\Controller;
 
 use Pixxio\PixxioExtension\Domain\Model\LicenseRelease;
 use Pixxio\PixxioExtension\Domain\Repository\LicenseReleaseRepository;
+use Pixxio\PixxioExtension\Event\BeforeMetaDataPersistEvent;
+use Pixxio\PixxioExtension\Event\MetaDataPersistContext;
 use Pixxio\PixxioExtension\Utility\ConfigurationUtility;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerAwareInterface;
+use Psr\Log\LoggerAwareTrait;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Symfony\Component\Console\Helper\Table;
@@ -26,8 +31,10 @@ use TYPO3\CMS\Core\Utility\ExtensionManagementUtility;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Extbase\Persistence\PersistenceManagerInterface;
 
-class FilesController
+class FilesController implements LoggerAwareInterface
 {
+    use LoggerAwareTrait;
+
     /**
      * Base error code for pixx.io extension exceptions
      */
@@ -47,6 +54,21 @@ class FilesController
     ];
 
     /**
+     * Metadata fields the extension needs for its own operation. Listeners of
+     * BeforeMetaDataPersistEvent cannot change, add or remove them.
+     */
+    public const PROTECTED_METADATA_FIELDS = [
+        'pixxio_file_id',
+        'pixxio_mediaspace',
+        'pixxio_site_identifier',
+        'pixxio_last_sync_stamp',
+        'pixxio_downloadformat',
+        'pixxio_is_direct_link',
+        'pixxio_direct_link',
+        'tx_pixxioextension_licensereleases',
+    ];
+
+    /**
      * @var array<string, mixed>
      */
     protected array $extensionConfiguration;
@@ -58,8 +80,37 @@ class FilesController
         private readonly LicenseReleaseRepository $licenseReleaseRepository,
         private readonly PersistenceManagerInterface $persistenceManager,
         private readonly RequestFactory $requestFactory,
+        private readonly EventDispatcherInterface $eventDispatcher,
     ) {
         $this->extensionConfiguration = ConfigurationUtility::getExtensionConfiguration();
+    }
+
+    /**
+     * Lets listeners adjust the metadata before it is persisted. Protected
+     * fields are reset to the values the extension assembled.
+     *
+     * @param array<string, mixed> $additionalFields
+     * @return array<string, mixed>
+     */
+    protected function dispatchBeforeMetaDataPersistEvent(
+        array $additionalFields,
+        \stdClass $pixxioFile,
+        int $fileUid,
+        MetaDataPersistContext $context
+    ): array {
+        $event = new BeforeMetaDataPersistEvent($additionalFields, $pixxioFile, $fileUid, $context);
+        $this->eventDispatcher->dispatch($event);
+        $result = $event->getAdditionalFields();
+
+        foreach (self::PROTECTED_METADATA_FIELDS as $field) {
+            if (array_key_exists($field, $additionalFields)) {
+                $result[$field] = $additionalFields[$field];
+            } else {
+                unset($result[$field]);
+            }
+        }
+
+        return $result;
     }
 
     public function hasExt(string $key): bool
@@ -83,7 +134,12 @@ class FilesController
         $parsedBody = $this->getJSONRequest($request)->getParsedBody();
 
         if (is_object($parsedBody) && isset($parsedBody->pid)) {
-            $pageId = (int)$parsedBody->pid;
+            // FileControlsEventListener already resolves a negative pid ("insert after another
+            // record") to the real page id before it is written to data-pid. A negative value
+            // can only come from forms rendered before that fix or from manipulated requests;
+            // it is not a page id, so fall back to the global configuration.
+            $pageId = max(0, (int)$parsedBody->pid);
+
             $this->extensionConfiguration = ConfigurationUtility::getConfigurationForDatabaseRow([
                 'pid' => $pageId,
             ]);
@@ -341,6 +397,71 @@ class FilesController
     }
 
     /**
+     * Extract the additional custom metadata fields configured in `additional_metadata_fields`
+     * from a pixx.io file. Multi-select fields become a list of option names.
+     *
+     * @param object $pixxioFile The pixx.io file object (needs a `metadataFields` list)
+     * @return array<string, mixed> Field name => value, only for fields with a value
+     */
+    protected function getAdditionalCustomMetadata(object $pixxioFile): array
+    {
+        $customMetadata = [];
+        $fieldNames = ConfigurationUtility::parseFieldList((string)($this->extensionConfiguration['additional_metadata_fields'] ?? ''));
+
+        foreach ($fieldNames as $fieldName) {
+            $value = $this->normalizeCustomMetadataValue($this->getMetadataField($pixxioFile, $fieldName));
+            if ($value !== '' && $value !== null && $value !== []) {
+                $customMetadata[$fieldName] = $value;
+            }
+        }
+
+        return $customMetadata;
+    }
+
+    /**
+     * Selection values come as objects ({id, name, order}); only their name is relevant for templates.
+     * Multi-selections become a list of names, all other values are kept as they are.
+     */
+    protected function normalizeCustomMetadataValue(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_values(array_map(
+                static fn(mixed $item): mixed => ($item instanceof \stdClass && isset($item->name)) ? $item->name : $item,
+                $value
+            ));
+        }
+
+        if ($value instanceof \stdClass && isset($value->name)) {
+            return $value->name;
+        }
+
+        return $value;
+    }
+
+    /**
+     * Encode the custom metadata as JSON for `pixxio_custom_metadata`.
+     * Returns an empty string if there is nothing to store, so stale values get cleared.
+     *
+     * @param array<string, mixed> $customMetadata
+     */
+    protected function encodeCustomMetadata(array $customMetadata): string
+    {
+        if ($customMetadata === []) {
+            return '';
+        }
+
+        try {
+            return json_encode(
+                $customMetadata,
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR
+            );
+        } catch (\JsonException) {
+            // Never store `false` in the database; an empty value is the safe fallback
+            return '';
+        }
+    }
+
+    /**
      * @param array<int, string> $fileIds
      * @return array<int, array<string, string|null>>
      */
@@ -478,11 +599,7 @@ class FilesController
         $configurationGroups = $this->groupFilesBySyncConfiguration($files);
         $io->writeln('Sync groups by site/configuration: ' . count($configurationGroups));
 
-        foreach ($configurationGroups as $group) {
-            $this->syncGroup($group['files'], $group['configuration'], $group['label'], $group['site_identifier'], $io);
-        }
-
-        return true;
+        return $this->syncConfigurationGroups($configurationGroups, $io);
     }
 
     /**
@@ -576,11 +693,7 @@ class FilesController
         $configurationGroups = $this->groupFilesBySyncConfiguration($files);
         $io->writeln('Sync groups by site/configuration: ' . count($configurationGroups));
 
-        foreach ($configurationGroups as $group) {
-            $this->syncGroup($group['files'], $group['configuration'], $group['label'], $group['site_identifier'], $io);
-        }
-
-        return true;
+        return $this->syncConfigurationGroups($configurationGroups, $io);
     }
 
     /**
@@ -592,7 +705,7 @@ class FilesController
         $groups = [];
         foreach ($files as $file) {
             $siteIdentifier = (string)($file['pixxio_site_identifier'] ?? '');
-            
+
             // Fallback for old files without site_identifier: always use global configuration
             // This ensures backward compatibility - old files imported before the site_identifier
             // feature was added will continue to use the global extension config.
@@ -624,10 +737,49 @@ class FilesController
     }
 
     /**
+     * Sync every configuration group.
+     *
+     * A failing group (e.g. a site whose credentials are missing) must not abort the whole
+     * run - the remaining groups are still synced and the command reports a failure at the end.
+     *
+     * @param array<int, array<string, mixed>> $configurationGroups
+     * @return bool False if at least one group failed
+     */
+    protected function syncConfigurationGroups(array $configurationGroups, mixed $io): bool
+    {
+        $success = true;
+
+        foreach ($configurationGroups as $group) {
+            try {
+                $this->syncGroup(
+                    $group['files'],
+                    $group['configuration'],
+                    $group['label'],
+                    $group['site_identifier'],
+                    $io
+                );
+            } catch (\Throwable $error) {
+                $success = false;
+                $io->error(
+                    'Sync group "' . $group['label'] . '" failed and was skipped: ' . $error->getMessage()
+                );
+                // The console output is usually lost in scheduler runs, so keep the full exception in the log
+                $this->logger?->error('pixx.io sync group failed and was skipped', [
+                    'group' => $group['label'],
+                    'site_identifier' => $group['site_identifier'],
+                    'exception' => $error,
+                ]);
+            }
+        }
+
+        return $success;
+    }
+
+    /**
      * @param array<int, array<string, mixed>> $files
      * @param array<string, mixed> $configuration
      */
-    private function syncGroup(array $files, array $configuration, string $groupLabel, string $siteIdentifier, mixed $io): void
+    protected function syncGroup(array $files, array $configuration, string $groupLabel, string $siteIdentifier, mixed $io): void
     {
         $this->extensionConfiguration = $configuration;
         $this->siteIdentifier = $siteIdentifier;
@@ -708,7 +860,7 @@ class FilesController
                     } catch (\Throwable $exception) {
                         $io->writeln(
                             'Physical file missing or not deletable, removing database records only: ' .
-                            $file['identifier'] . ' (' . $exception->getMessage() . ')'
+                                $file['identifier'] . ' (' . $exception->getMessage() . ')'
                         );
                     }
 
@@ -745,7 +897,7 @@ class FilesController
                         $isDirectLinkSyncFile = filter_var(($this->extensionConfiguration['use_cdn_links'] ?? false), FILTER_VALIDATE_BOOLEAN)
                             && (bool)($file['pixxio_is_direct_link'] ?? 0);
                         $absFileIdentifier = $this->saveFile($file['name'], $pixxioFile->originalFileURL, $isDirectLinkSyncFile);
-                        
+
                         try {
                             $storage = $this->getStorage();
                             $storage->replaceFile($storage->getFileByIdentifier($file['identifier']), $absFileIdentifier);
@@ -755,7 +907,7 @@ class FilesController
                                 @unlink($absFileIdentifier);
                             }
                         }
-                        
+
                         $io->writeln('File updated: ' . $file['identifier']);
                         foreach ($fileIds as $key => $id) {
                             if ($id === $file['pixxio_file_id']) {
@@ -810,6 +962,19 @@ class FilesController
 
                 $additionalFields['tx_pixxioextension_licensereleases'] = $this->licenseReleasesSync($pixxioFile, $file);
 
+                $customMetadata = $this->getAdditionalCustomMetadata($pixxioFile);
+                $additionalFields['pixxio_custom_metadata'] = $this->encodeCustomMetadata($customMetadata);
+                if ($customMetadata !== []) {
+                    $io->writeln('  - Custom metadata fields: ' . implode(', ', array_keys($customMetadata)));
+                }
+
+                $additionalFields = $this->dispatchBeforeMetaDataPersistEvent(
+                    $additionalFields,
+                    $pixxioFile,
+                    (int)$file['uid'],
+                    MetaDataPersistContext::Sync
+                );
+
                 $io->writeln('Update metadata for ' . $pixxioFile->id);
                 $metadata->update($file['uid'], $additionalFields);
             }
@@ -820,13 +985,13 @@ class FilesController
         // on files that were skipped (delete=false, update=false, or no longer exist in pixx.io)
         $files = array_values($files);
         $currentTimestamp = time();
-        
+
         foreach ($files as $file) {
             $metadata->update($file['uid'], [
                 'pixxio_last_sync_stamp' => $currentTimestamp
             ]);
         }
-        
+
         if (!empty($files)) {
             $io->writeln('Updated sync timestamps for ' . count($files) . ' processed files');
         }
@@ -1042,7 +1207,7 @@ class FilesController
         // Use unique temp file to avoid collision with concurrent requests
         $extension = pathinfo($filename, PATHINFO_EXTENSION);
         $tmpFile = tempnam(sys_get_temp_dir(), 'pixxio_');
-        
+
         if ($tmpFile === false) {
             $this->throwError(
                 'Failed to create temporary file for "' . $filename . '"',
@@ -1228,7 +1393,7 @@ class FilesController
                     @unlink($absTmpFileIdentifier);
                 }
             }
-            
+
             // import file to FAL
             $importedFileUid = $importedFile->getUid();
             $importedFiles[] = $importedFileUid;
@@ -1291,6 +1456,15 @@ class FilesController
             if ($this->hasExt('filemetadata')) {
                 $additionalFields = array_merge($additionalFields, $this->getMetadataWithFilemetadataExt($file));
             }
+
+            $additionalFields['pixxio_custom_metadata'] = $this->encodeCustomMetadata($this->getAdditionalCustomMetadata($file));
+
+            $additionalFields = $this->dispatchBeforeMetaDataPersistEvent(
+                $additionalFields,
+                $file,
+                (int)$importedFileUid,
+                MetaDataPersistContext::Import
+            );
 
             $metaDataRepository = GeneralUtility::makeInstance(MetaDataRepository::class);
             $metaDataRepository->update($importedFileUid, $additionalFields);

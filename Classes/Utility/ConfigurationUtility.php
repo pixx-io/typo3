@@ -124,6 +124,19 @@ class ConfigurationUtility
         return $extensionConfiguration;
     }
 
+    /**
+     * Split a comma-separated configuration value into a list of trimmed, non-empty entries.
+     *
+     * @return list<string>
+     */
+    public static function parseFieldList(string $value): array
+    {
+        return array_values(array_filter(
+            array_map('trim', explode(',', $value)),
+            static fn(string $entry): bool => $entry !== ''
+        ));
+    }
+
     public static function getCompleteUrl(string $url): string
     {
         if ($url === '') {

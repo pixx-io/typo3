@@ -156,6 +156,8 @@ Für jede Datei werden die Metadaten von pixx.io in TYPO3 übertragen und gespei
 - **Weitere Informationen:** Bewertung/Ranking, Schlagwörter/Keywords, Herausgeber, Modell
 - **Beschreibungen:** Caption (aus Beschreibung), Download-Name (aus Titel)
 
+**Anpassung per Event:** Vor dem Speichern wird das PSR-14-Event `BeforeMetaDataPersistEvent` mit dem Kontext `MetaDataPersistContext::Sync` ausgelöst. Listener können die Felder ändern, ergänzen oder entfernen; geschützte Felder der Extension (z.B. `pixxio_file_id`, `pixxio_site_identifier`) werden danach zurückgesetzt. Siehe Readme, Abschnitt „Modify metadata before it is saved“.
+
 **Ausgabe pro Datei:** "Update metadata for [pixx.io-ID]"
 
 ### 10. Abschluss
