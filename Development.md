@@ -61,12 +61,15 @@ After the installation, there is a database error visible. To fix it, run:
 
 ## Publish new release
 
+The TYPO3 v14 version is released from the `v14` branch (`main` is TYPO3 v13).
+
 - Create a new branch from `v14`
 - Update the version in `ext_emconf.php`
 - Update the version in `CHANGELOG.md`
-- Push the branch and merge it into the `v14`
-- Checkout `main`
-- Create and push a new tag: `git tag 4.0.0 && git push --tags`
-- Login to https://packagist.org/ and click the "Update" button at https://packagist.org/packages/pixxio/pixxio-extension
-- Create a zip `zip -r ../pixxio_extension_4.0.0.zip *`
+- Push the branch and merge it into `v14`
+- Checkout and pull `v14`: `git checkout v14 && git pull`
+- Create and push the new tag: `git tag 4.1.0 && git push origin refs/tags/4.1.0`
+- Check that the new version is listed at https://packagist.org/packages/pixxio/pixxio-extension. If not, login to https://packagist.org/ and click the "Update" button
+- Create the zip for the TER from the tag, so it only contains versioned files (no local `var/`, `vendor/` or caches):
+  `git archive --format=zip -o ../pixxio_extension_4.1.0.zip 4.1.0 -- . ':(exclude).github' ':(exclude).gitignore'`
 - Upload the extension to https://extensions.typo3.org/my-extensions
