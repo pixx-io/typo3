@@ -287,6 +287,36 @@ If you are using the core extension `filemetadata` we will sync more metadata fr
 - `Zuletzt bearbeitet` (Type: Internal) => `Content Modification Date`
 - `ModifyDate` / `Farbraum` (Type: Internal) => `Color Space`
 
+## FAQ
+
+### Are alt texts transferred to TYPO3?
+
+Yes. On import, the extension writes the pixx.io metadata field configured in `alt_text` (default: `Alt Text (Accessibility)`) to the alternative text of the file. Later changes in pixx.io are only transferred by the [sync](#sync) with `update_metadata` enabled.
+
+### Are alt texts from the new pixx.io alt text generation supported?
+
+Not yet. The new alt text generation stores its texts in a separate pixx.io field that this extension does not read yet.
+
+### Are image descriptions and other metadata transferred?
+
+Yes. Title and description are always transferred. With the core extension `filemetadata` installed, the description is also written to the caption, and [more fields](#filemetadata) are filled. You can add any other metadata fields with [`additional_metadata_fields`](#additional-metadata-fields-additional_metadata_fields).
+
+### Is a file updated in TYPO3 when it changes in pixx.io?
+
+Not by default, because the import creates a local copy. Set up the [sync](#sync) and enable `update` to replace files with their new main version. Importing the file again creates an additional file and does not replace the existing one.
+
+### Are changes applied automatically when CDN links are used?
+
+Not for new versions. The stored CDN link keeps pointing to the version that was imported, and the sync does not refresh it. See [CDN Links](#cdn-links-use_cdn_links).
+
+### What happens when a license expires?
+
+The file stays in TYPO3 and is still delivered. The extension stores the license releases of a file, including the expiry date, but does not block or remove files based on them.
+
+### What happens when a file is deleted in pixx.io or access to it is revoked?
+
+Without the sync option `delete`, the local copy stays in TYPO3. With `delete` enabled, the sync removes every file that pixx.io no longer returns for the sync user. Make sure this user can access all files used in TYPO3.
+
 ## Documentation
 
 - **[Site-Specific Storage Configuration](./docs/SITE_SPECIFIC_STORAGE.md)** - Complete guide for multi-site installations with separate file storages and credentials
