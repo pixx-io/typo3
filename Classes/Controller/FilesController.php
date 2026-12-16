@@ -602,7 +602,7 @@ class FilesController extends ActionController
                     }
 
                     if (isset($licenseRelease->licenseRelease->showWarningMessage)) {
-                        $insertData['show_warning_message'] = (bool)$licenseRelease->licenseRelease->showWarningMessage;
+                        $insertData['show_warning_message'] = (int)(bool)$licenseRelease->licenseRelease->showWarningMessage;
                     }
 
                     if (isset($licenseRelease->licenseRelease->warningMessage)) {
@@ -1012,7 +1012,7 @@ class FilesController extends ActionController
                             }
 
                             if (isset($licenseRelease->licenseRelease->showWarningMessage)) {
-                                $insertData['show_warning_message'] = (bool) $licenseRelease->licenseRelease->showWarningMessage;
+                                $insertData['show_warning_message'] = (int)(bool)$licenseRelease->licenseRelease->showWarningMessage;
                             }
 
                             if (isset($licenseRelease->licenseRelease->warningMessage)) {
