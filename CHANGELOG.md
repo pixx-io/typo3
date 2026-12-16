@@ -1,6 +1,6 @@
 # Changelog
 
-## NEXT
+## 2.4.5
 
 - Fix: `pixxio:sync` failed on MySQL/MariaDB in strict mode for license releases without a warning message ("Incorrect integer value: ''" for `show_warning_message`, #114)
 
