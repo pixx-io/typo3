@@ -65,6 +65,7 @@ After the installation, there is a database error visible. To fix it, run:
 - Create a new branch
 - Update the version in `ext_emconf.php`
 - Update the version in `CHANGELOG.md`
+- Check the FAQ in `Readme.md` against the changes in this release and update the answers if needed
 - Push the branch and merge it into the main
 - Checkout main
 - Create and push a new tag: `git tag 3.6.0 && git push --tags`
