@@ -1,5 +1,9 @@
 # Changelog
 
+## NEXT
+
+- Fix: `pixxio:sync` failed on MySQL/MariaDB in strict mode for license releases without a warning message ("Incorrect integer value: ''" for `show_warning_message`, #114)
+
 ## 2.4.4
 
 - Fix: Use `directLink` only when `use_cdn_links` is enabled.
