@@ -303,7 +303,11 @@ Yes. Title and description are always transferred. With the core extension `file
 
 ### Is a file updated in TYPO3 when it changes in pixx.io?
 
-Not by default, because the import creates a local copy. Set up the [sync](#sync) and enable `update` to replace files with their new main version. Importing the file again creates an additional file and does not replace the existing one.
+Not by default, because the import creates a local copy. Set up the [sync](#sync) and enable `update` to replace files with their new main version. If you import a new version manually, it is added as an additional file and does not replace the existing one.
+
+### Is a file imported twice if it is selected again?
+
+No. If the same file was already imported in the same format into the configured file storage, the existing file is reused, even if it has been moved to another folder. Its metadata in TYPO3 stays unchanged. A new copy is created for a new version of the file, for another format, for custom download formats and, with site-specific settings, for another site. For converted formats such as `jpg` or `png`, the image dimensions known to TYPO3 must match, otherwise the file is imported again.
 
 ### Are changes applied automatically when CDN links are used?
 
