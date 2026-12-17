@@ -42,6 +42,8 @@ The File Storage ID is an optional setting. You can choose a Storage ID, where y
 
 In the `allowed_download_formats` setting you can configure in which format the images are allowed to be imported. With the `original` format, the original file will be imported without conversion. With the `preview` format, images are downscaled to Full HD size and imported as JPEG or PNG. With the formats `jpg`, `png`, `pdf` and `tiff`, images are converted to the respective format if possible.
 
+If the same file was already imported in the same format into the configured file storage, the existing file is reused, even if it has been moved to another folder. Its metadata in TYPO3 stays unchanged. A new copy is created for a new version of the file, for another format and for custom download formats. For converted formats such as `jpg` or `png`, the image dimensions known to TYPO3 must match, otherwise the file is imported again.
+
 #### WEBP support
 
 WEBP images require `webp` to be listed in `$GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext']` and server-side WEBP support via PHP-GD or ImageMagick.

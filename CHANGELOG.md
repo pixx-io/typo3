@@ -1,5 +1,9 @@
 # Changelog
 
+## NEXT
+
+- Fix: Importing the same pixx.io file in the same format again now reuses the file that already exists in TYPO3 instead of creating a copy (`image_1.jpg`, `image_2.jpg`, ...). New versions, other formats and custom download formats are still imported as separate files. Duplicates that already exist are not removed
+
 ## 2.4.5
 
 - Fix: `pixxio:sync` failed on MySQL/MariaDB in strict mode for license releases without a warning message ("Incorrect integer value: ''" for `show_warning_message`, #114)

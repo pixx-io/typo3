@@ -905,6 +905,137 @@ class FilesController extends ActionController
         imagedestroy($dst);
     }
 
+    /**
+     * Scheme and host of the mediaspace a file comes from. The direct link is not used,
+     * because it is a CDN URL and not the mediaspace.
+     */
+    private function getMediaspaceUrl(object $file): string
+    {
+        $parsedUrl = parse_url((string)($file->mediaspaceURL ?? $file->downloadURL ?? ''));
+        if (is_array($parsedUrl) && isset($parsedUrl['scheme'], $parsedUrl['host'])) {
+            return $parsedUrl['scheme'] . '://' . $parsedUrl['host'];
+        }
+
+        return '';
+    }
+
+    private function getDownloadFormat(object $file, bool $hasUsableDirectLink): string
+    {
+        if (isset($file->downloadFormat)) {
+            return (string)$file->downloadFormat;
+        }
+        if ($hasUsableDirectLink && isset($file->directLinkFormat)) {
+            return (string)$file->directLinkFormat;
+        }
+
+        return '';
+    }
+
+    /**
+     * Find a file in the configured storage that was already imported from the same pixx.io asset
+     * in the same format. A new version of an asset has a new pixx.io ID and is therefore imported again.
+     */
+    protected function findImportedFileUid(
+        object $file,
+        string $mediaspaceUrl,
+        string $downloadFormat,
+        string $directLink
+    ): ?int {
+        $pixxioId = (int)($file->id ?? 0);
+        if ($pixxioId <= 0) {
+            return null;
+        }
+
+        foreach ($this->fetchImportedFiles($pixxioId) as $row) {
+            if ((string)$row['pixxio_direct_link'] !== $directLink) {
+                continue;
+            }
+            // The CDN link already identifies mediaspace, asset and format
+            if ($directLink === '' && (
+                $mediaspaceUrl === ''
+                || (string)$row['pixxio_mediaspace'] !== $mediaspaceUrl
+                || !$this->isSameRendition($file, $downloadFormat, $row)
+            )) {
+                continue;
+            }
+            if ($this->isFileUsable((int)$row['file'])) {
+                return (int)$row['file'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * "original" and "preview" are unambiguous. For all other downloads pixx.io only reports the file
+     * extension, also for custom download formats with their own size or crop. So custom formats are
+     * never reused, and converted files only if they have the expected dimensions.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function isSameRendition(object $file, string $downloadFormat, array $row): bool
+    {
+        if ($downloadFormat === '' || !empty($file->downloadFormatID)) {
+            return false;
+        }
+        if ((string)$row['pixxio_downloadformat'] !== $downloadFormat) {
+            return false;
+        }
+        if (in_array($downloadFormat, ['original', 'preview'], true)) {
+            return true;
+        }
+
+        $expected = [(int)($file->downloadWidth ?? 0), (int)($file->downloadHeight ?? 0)];
+        $actual = [(int)$row['width'], (int)$row['height']];
+        // Ignore the orientation, it can differ for photos rotated via EXIF
+        sort($expected);
+        sort($actual);
+
+        return $expected[0] > 0 && $expected === $actual;
+    }
+
+    /**
+     * Files in the configured storage with the given pixx.io ID, oldest first
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function fetchImportedFiles(int $pixxioId): array
+    {
+        $queryBuilder = GeneralUtility::makeInstance(ConnectionPool::class)->getQueryBuilderForTable('sys_file_metadata');
+        $queryBuilder->getRestrictions()->removeAll();
+
+        $query = $queryBuilder
+            ->select('m.file', 'm.width', 'm.height', 'm.pixxio_mediaspace', 'm.pixxio_downloadformat', 'm.pixxio_direct_link')
+            ->from('sys_file_metadata', 'm')
+            ->join('m', 'sys_file', 'f', $queryBuilder->expr()->eq('m.file', $queryBuilder->quoteIdentifier('f.uid')))
+            ->where(
+                $queryBuilder->expr()->eq('m.pixxio_file_id', $queryBuilder->createNamedParameter($pixxioId, \PDO::PARAM_INT)),
+                $queryBuilder->expr()->in('m.sys_language_uid', [0, -1]),
+                $queryBuilder->expr()->eq('f.missing', $queryBuilder->createNamedParameter(0, \PDO::PARAM_INT)),
+                $queryBuilder->expr()->eq('f.storage', $queryBuilder->createNamedParameter((int)$this->getStorage()->getUid(), \PDO::PARAM_INT))
+            )
+            ->orderBy('f.uid', 'ASC');
+
+        if (GeneralUtility::makeInstance(Typo3Version::class)->getMajorVersion() < 11) {
+            return $query->execute()->fetchAll();
+        }
+
+        return $query->executeQuery()->fetchAllAssociative();
+    }
+
+    /**
+     * The file must still exist in the storage and be readable for the current backend user
+     */
+    protected function isFileUsable(int $fileUid): bool
+    {
+        try {
+            $file = GeneralUtility::makeInstance(\TYPO3\CMS\Core\Resource\ResourceFactory::class)->getFileObject($fileUid);
+
+            return $file->exists() && $file->checkActionPermission('read');
+        } catch (\Exception $e) {
+            return false;
+        }
+    }
 
     private function pullFiles($files)
     {
@@ -916,14 +1047,27 @@ class FilesController extends ActionController
         ) === true;
 
         foreach ($files as $key => $file) {
+            $hasUsableDirectLink = $useDirectLinks && isset($file->directLink) && $file->directLink !== '';
+            $mediaspaceUrl = $this->getMediaspaceUrl($file);
+            $downloadFormat = $this->getDownloadFormat($file, $hasUsableDirectLink);
+
+            // Reuse the file if the same asset has already been imported, instead of creating a copy
+            $existingFileUid = $this->findImportedFileUid(
+                $file,
+                $mediaspaceUrl,
+                $downloadFormat,
+                $hasUsableDirectLink ? (string)$file->directLink : ''
+            );
+            if ($existingFileUid !== null) {
+                $importedFiles[] = $existingFileUid;
+                continue;
+            }
+
             // set upload filename and upload folder
             $originalFilename = $this->getNonUtf8Filename($file->fileName ?: '');
             $filename = $this->generateUniqueFilename($originalFilename);
             $targetIdentifier = rtrim((string)($this->extensionConfiguration['subfolder'] ?? ''), '/') . '/' . $filename;
             $targetPath = $this->uploadPath() . $filename;
-
-            // upload file
-            $hasUsableDirectLink = $useDirectLinks && isset($file->directLink) && $file->directLink !== '';
 
             if ($hasUsableDirectLink) {
                 try {
@@ -955,30 +1099,6 @@ class FilesController extends ActionController
                 // import file to FAL
                 $importedFileUid = $importedFile->getUid();
                 $importedFiles[] = $importedFileUid;
-
-                $link = '';
-                if (isset($file->mediaspaceURL)) {
-                    $link = $file->mediaspaceURL;
-                } else if (isset($file->downloadURL)) {
-                    $link = $file->downloadURL;
-                } else if ($hasUsableDirectLink) {
-                    // I can not use the direct link URL as Mediaspace URL because its the URL of the CDN
-                }
-
-                $mediaspaceUrl = '';
-                if (isset($link) && $link != '') {
-                    $parsedUrl = parse_url($link);
-                    if (is_array($parsedUrl) && isset($parsedUrl['scheme'], $parsedUrl['host'])) {
-                        $mediaspaceUrl = $parsedUrl['scheme'] . '://' . $parsedUrl['host'];
-                    }
-                }
-
-                $downloadFormat = '';
-                if (isset($file->downloadFormat)) {
-                    $downloadFormat = $file->downloadFormat;
-                } else if ($hasUsableDirectLink && isset($file->directLinkFormat)) {
-                    $downloadFormat = $file->directLinkFormat;
-                }
 
                 // set meta data
                 $additionalFields = array(
