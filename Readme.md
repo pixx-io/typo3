@@ -99,6 +99,8 @@ Simply configure your desired storage in TYPO3's File > Filelist module and refe
 
 In the `allowed_download_formats` setting you can configure in which format the images are allowed to be imported. With the `original` format, the original file will be imported without conversion. With the `preview` format, images are downscaled to Full HD size and imported as JPEG or PNG. With the formats `jpg`, `png`, `pdf` and `tiff`, images are converted to the respective format if possible.
 
+If the same file was already imported in the same format into the configured file storage, the existing file is reused, even if it has been moved to another folder. Its metadata in TYPO3 stays unchanged. A new copy is created for a new version of the file, for another format, for custom download formats and, with site-specific settings, for another site. For converted formats such as `jpg` or `png`, the image dimensions known to TYPO3 must match, otherwise the file is imported again.
+
 #### CDN Links (`use_cdn_links`)
 
 With the `use_cdn_links` flag enabled, assets are no longer delivered from your TYPO3 file storage but directly from the pixx.io CDN. **A pixx.io plan that includes CDN Links is required for this.**
